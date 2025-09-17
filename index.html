@@ -1,0 +1,454 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { AlertTriangle, Workflow, BarChart3, CheckCircle2, Rocket, ShieldCheck, Layers, Timer, LineChart, Clipboard, Wand2, Boxes, Building2, Info } from "lucide-react";
+
+/**
+ * Recast — Executive Click‑Through (Branded)
+ * Modern, simple, metric‑driven demo for execs: Problems → Solution → Impact & ROI
+ * Branding: dark navy base, indigo→sky gradient header, yellow accent for active pills (matches Partner Program look)
+ * Tech: TailwindCSS utilities, Framer Motion, Lucide icons. No external calls; illustrative math only.
+ * Analytics: events push to window.__recastAnalytics and console.
+ */
+
+// ----------------- Constants -----------------
+const DEFAULT_USERS = 5000;           // used for sticky tally when ROI inputs aren't visible
+const DEFAULT_LOADED_COST = 85;       // $/hr
+const UPDATES_PER_MONTH = 32;         // illustrative; used for packaging hours avoided per month
+const ZERO_DAY_TARGET_HOURS = 1.5;    // 90‑minute target rollout
+const CRITICAL_UPDATES_PER_MONTH = 1; // illustrative for zero‑day
+
+// ----------------- Utilities -----------------
+function cx(...a: Array<string | false | null | undefined>) { return a.filter(Boolean).join(" "); }
+function track(event: string, payload: Record<string, any> = {}) {
+  // @ts-ignore
+  window.__recastAnalytics = window.__recastAnalytics || [];
+  // @ts-ignore
+  window.__recastAnalytics.push({ ts: Date.now(), event, payload });
+  console.log("[analytics]", event, payload);
+}
+function round(n: number) { return Math.round(n * 100) / 100; }
+function num(n: number) { return new Intl.NumberFormat().format(Math.round(n)); }
+
+// ----------------- Tabs -----------------
+const TABS = [
+  { id: "problems", label: "Current Problems", icon: AlertTriangle },
+  { id: "solution", label: "How We Solve It", icon: Workflow },
+  { id: "roi", label: "Impact & ROI", icon: BarChart3 },
+] as const;
+
+type TabId = typeof TABS[number]["id"];
+
+// ----------------- Root Component -----------------
+export default function RecastExecutiveDemo() {
+  const [tab, setTab] = useState<TabId>("problems");
+
+  // ROI engine maintains the 7x baseline (per prior request)
+  const [roiImpact, setRoiImpact] = useState({ minutes: 9, pkgHours: 191.2, riskHrs: 0 });
+
+  // Top chips stay blank until user adds something in Solution
+  const [chipImpact, setChipImpact] = useState<{ minutes: number | null; pkgHours: number | null; riskHrs: number | null }>({ minutes: null, pkgHours: null, riskHrs: null });
+
+  useEffect(() => { track("scene_viewed", { scene: tab }); }, [tab]);
+
+  // Sticky tally beside tabs — appears once anything has been added
+  const showSticky = chipImpact.minutes !== null || chipImpact.pkgHours !== null || chipImpact.riskHrs !== null;
+  const tallyHours = (
+    (chipImpact.minutes ? (chipImpact.minutes * DEFAULT_USERS) / 60 : 0) +
+    (chipImpact.pkgHours || 0) +
+    (chipImpact.riskHrs || 0)
+  );
+  const tallyDollars = tallyHours * DEFAULT_LOADED_COST;
+
+  return (
+    <div className="min-h-screen bg-[#0b1020] text-slate-100">
+      <Header />
+
+      <main className="mx-auto max-w-7xl px-4 pb-24">
+        <div className="flex items-center justify-between gap-3">
+          <Tabs active={tab} onChange={setTab} />
+          {showSticky && (
+            <button
+              onClick={() => setTab("roi")}
+              className="sticky top-2 ml-auto inline-flex items-center gap-2 rounded-full bg-yellow-400 px-4 py-2 text-sm font-semibold text-slate-900 shadow-sm transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-yellow-300 focus-visible:ring-offset-[#0b1020]"
+            >
+              Impact so far: {num(tallyHours)} hrs/mo → ${num(tallyDollars)} saved
+            </button>
+          )}
+        </div>
+
+        {/* Metric chips row */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <MetricChip label="Minutes saved per user / month" value={chipImpact.minutes} tone="emerald" formatter={(v)=> String(Math.round(v))} />
+          <MetricChip label="Packaging hours avoided / month" value={chipImpact.pkgHours} tone="sky" formatter={(v)=> String(Math.round(v))} />
+          <MetricChip label="Zero-day exposure reduced / month" value={chipImpact.riskHrs} tone="yellow" formatter={(v)=> String(Math.round(v))} />
+        </div>
+
+        <AnimatePresence mode="wait">
+          {tab === "problems" && (
+            <motion.section key="problems" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="mt-8">
+              <Problems onAdvance={() => setTab("solution")} />
+            </motion.section>
+          )}
+
+          {tab === "solution" && (
+            <motion.section key="solution" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="mt-8">
+              <Solution
+                chipImpact={chipImpact}
+                setChipImpact={setChipImpact}
+                onRoiImpact={(add) => setRoiImpact((s) => ({ minutes: s.minutes + (add.minutes || 0), pkgHours: s.pkgHours + (add.pkgHours || 0), riskHrs: s.riskHrs + (add.riskHrs || 0) }))}
+                onAdvance={() => setTab("roi")}
+              />
+            </motion.section>
+          )}
+
+          {tab === "roi" && (
+            <motion.section key="roi" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="mt-8">
+              <ROI impact={roiImpact} />
+            </motion.section>
+          )}
+        </AnimatePresence>
+      </main>
+    </div>
+  );
+}
+
+// ----------------- Header -----------------
+function Header() {
+  return (
+    <header className="relative overflow-hidden">
+      <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-indigo-600/40 via-fuchsia-500/25 to-sky-500/25 blur-[90px]" />
+      <div className="relative mx-auto max-w-7xl px-4 pt-12 pb-10">
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs tracking-wide">
+            Executive click‑thru
+          </div>
+          <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
+            Recast Application Workspace | Keep apps current, secure, and ready—without packaging.
+          </h1>
+          <p className="mt-2 max-w-3xl text-slate-300"> Click to see the challenges, how we solve them, and the business impact.</p>
+        </motion.div>
+      </div>
+    </header>
+  );
+}
+
+// ----------------- Tabs (with yellow active pill) -----------------
+function Tabs({ active, onChange }: { active: TabId; onChange: (t: TabId) => void }) {
+  return (
+    <div role="tablist" aria-label="Demo sections" className="flex w-full flex-wrap gap-2 rounded-full bg-slate-900/60 p-1 ring-1 ring-white/10">
+      {TABS.map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          role="tab"
+          aria-selected={active === id}
+          aria-controls={`panel-${id}`}
+          id={`tab-${id}`}
+          onClick={() => { onChange(id); track("toggle_changed", { control: "tab", value: id }); }}
+          className={cx(
+            "group inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm sm:text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-yellow-400 focus-visible:ring-offset-[#0b1020]",
+            active === id ? "bg-yellow-400 text-slate-900" : "text-slate-200 hover:bg-white/10"
+          )}
+        >
+          <Icon className="h-4 w-4" aria-hidden />
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function MetricChip({ label, value, tone, formatter }: { label: string; value: number | null; tone: "emerald" | "sky" | "yellow"; formatter: (v:number)=>string }) {
+  const tones: Record<string,string> = {
+    emerald: "from-emerald-400/80 to-teal-400/80",
+    sky: "from-sky-400/80 to-indigo-400/80",
+    yellow: "from-yellow-300/90 to-amber-400/90",
+  };
+  const display = value === null ? "—" : formatter(value);
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+      <div className="text-xs text-slate-300">{label}</div>
+      <div className={cx("mt-1 inline-flex items-center gap-2 rounded-full bg-gradient-to-r px-2.5 py-0.5 text-slate-900", tones[tone])}>
+        <CheckCircle2 className="h-4 w-4" aria-hidden />
+        <span className="text-sm font-semibold">{display}</span>
+      </div>
+    </div>
+  );
+}
+
+// ----------------- Tab 1: Problems -----------------
+const PROBLEMS = [
+  { key: "frag", title: "Fragmented delivery", sub: "Windows / Mac / VDI / Web — users guess the right way.", icon: Layers },
+  { key: "package", title: "Packaging backlog", sub: "Rebuild per version; updates stall.", icon: Boxes },
+  { key: "zeroday", title: "Zero‑day exposure", sub: "Patching takes days, not minutes.", icon: ShieldCheck },
+  { key: "migration", title: "Migration drag", sub: "Apps glued to images slow change.", icon: Building2 },
+];
+
+function Problems({ onAdvance }: { onAdvance: () => void }) {
+  return (
+    <section role="tabpanel" id="panel-problems" aria-labelledby="tab-problems">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {PROBLEMS.map((p) => (
+          <motion.div key={p.key} whileHover={{ y: -2 }} className="group flex h-full flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-5">
+            <div className="flex items-center gap-2">
+              <p.icon className="h-5 w-5 text-sky-300" aria-hidden />
+              <h3 className="text-lg font-semibold">{p.title}</h3>
+            </div>
+            <p className="text-sm text-slate-300">{p.sub}</p>
+            <div className="mt-auto h-1 rounded bg-gradient-to-r from-sky-400/70 to-fuchsia-400/70 opacity-0 transition-opacity group-hover:opacity-100" />
+          </motion.div>
+        ))}
+      </div>
+
+      <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+        <Callout icon={AlertTriangle} title="Why change" bullets={["App delivery is siloed and slow","Packaging absorbs scarce time","Patching lags widen risk windows"]} />
+        <Callout icon={Timer} title="Why now" bullets={["Migration deadlines & renewals are fixed","Threats move faster than old processes","Delays carry hard $ & risk costs"]} />
+        <Callout icon={Rocket} title="What good looks like" bullets={["One icon; right experience automatically","Configure once; updates flow","Zero‑day in minutes with rings"]} />
+      </div>
+
+      <div className="mt-6 flex justify-end">
+        <button onClick={() => onAdvance()} className="inline-flex items-center gap-2 rounded-full bg-yellow-400 px-5 py-2 text-sm font-semibold text-slate-900 shadow-sm transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-yellow-300 focus-visible:ring-offset-[#0b1020]">
+          Show the solution
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function Callout({ icon: Icon, title, bullets }: { icon: any; title: string; bullets: string[] }) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className="flex items-center gap-2 text-sm font-semibold"><Icon className="h-4 w-4 text-yellow-300" aria-hidden /> {title}</div>
+      <ul className="mt-2 list-disc pl-5 text-sm text-slate-300">
+        {bullets.map((b) => (<li key={b}>{b}</li>))}
+      </ul>
+    </div>
+  );
+}
+
+// ----------------- Tab 2: Solution -----------------
+function Solution({ chipImpact, setChipImpact, onRoiImpact, onAdvance }: { chipImpact: { minutes: number | null; pkgHours: number | null; riskHrs: number | null }; setChipImpact: (f: any) => void; onRoiImpact: (add: Partial<{ minutes:number; pkgHours:number; riskHrs:number }>) => void; onAdvance: () => void }) {
+  // Left box — One icon, right experience (Location / OS / Posture)
+  const [ctx, setCtx] = useState({ location: "Local" as "Local"|"VPN"|"Home", os: "Windows" as "Windows"|"Mac", compliant: true });
+  const { route, reason } = useMemo(() => {
+    if (!ctx.compliant) return { route: "Web", reason: "Security policy: non‑compliant → Web" };
+    if (ctx.location === "Local" && ctx.os === "Windows") return { route: "Local", reason: "Fastest + compliant" };
+    if (ctx.location === "VPN") return { route: "Local", reason: "On network via VPN" };
+    if (ctx.location === "Home") return { route: "VDI", reason: "Off‑network → consistent VDI" };
+    return { route: "Web", reason: "Cross‑platform access" };
+  }, [ctx]);
+
+  // Right box — Configure‑don’t‑package & Zero‑day
+  const [packHrs, setPackHrs] = useState(8);
+  const [configHrs, setConfigHrs] = useState(2);
+  const deltaPerApp = Math.max(0, packHrs - configHrs); // hrs saved per app
+  const monthlyPkgHours = deltaPerApp * UPDATES_PER_MONTH; // hrs / month (illustrative)
+
+  const [currentHrs, setCurrentHrs] = useState(24);
+  const reduced = Math.max(0, (currentHrs - ZERO_DAY_TARGET_HOURS) * CRITICAL_UPDATES_PER_MONTH);
+
+  function addMinutes() {
+    const add = 2; // minutes per user (illustrative)
+    setChipImpact((s: any) => ({ ...s, minutes: Math.round((s.minutes ?? 0) + add) }));
+    onRoiImpact({ minutes: add });
+    track("toggle_changed", { control: "route_add_minutes", add });
+  }
+  function addPackaging() {
+    setChipImpact((s: any) => ({ ...s, pkgHours: Math.round((s.pkgHours ?? 0) + monthlyPkgHours) }));
+    onRoiImpact({ pkgHours: monthlyPkgHours });
+    track("toggle_changed", { control: "adopt_version", monthlyPkgHours });
+  }
+  function addZeroDay() {
+    setChipImpact((s: any) => ({ ...s, riskHrs: Math.round((s.riskHrs ?? 0) + reduced) }));
+    onRoiImpact({ riskHrs: reduced });
+    track("toggle_changed", { control: "zero_day_reduction", reduced });
+  }
+
+  return (
+    <section role="tabpanel" id="panel-solution" aria-labelledby="tab-solution" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      {/* Left: Smart Icon */}
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+        <h3 className="text-lg font-semibold">One icon. Right experience.</h3>
+        <p className="mt-1 text-sm text-slate-300">Users click once. Workspace picks the best route automatically.</p>
+
+        <div className="mt-4 grid grid-cols-3 gap-2 text-sm">
+          <Group label="Location" options={["Local","VPN","Home"]} value={ctx.location} onChange={(v)=> setCtx((s)=> ({...s, location: v as any}))} />
+          <Group label="OS" options={["Windows","Mac"]} value={ctx.os} onChange={(v)=> setCtx((s)=> ({...s, os: v as any}))} />
+          <Group label="Posture" options={["Compliant","Non‑compliant"]} value={ctx.compliant?"Compliant":"Non‑compliant"} onChange={(v)=> setCtx((s)=> ({...s, compliant: v === "Compliant"}))} />
+        </div>
+
+        <div className="mt-4 text-sm text-slate-300">Recommended route:</div>
+        <div className="mt-1 inline-flex items-center gap-2 rounded-full bg-yellow-400 px-3 py-1 text-slate-900">
+          <CheckCircle2 className="h-4 w-4" aria-hidden /> {route}
+        </div>
+        <div className="mt-1 text-xs text-slate-300">{reason}</div>
+        <div className="mt-3">
+          <button onClick={addMinutes} className="rounded-full border border-white/10 bg-white/10 px-3 py-1 text-xs hover:bg-white/20">Add to impact</button>
+        </div>
+      </div>
+
+      {/* Right: Configure & Zero‑day */}
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+        <h3 className="text-lg font-semibold">Configure—don’t package</h3>
+        <p className="mt-1 text-sm text-slate-300">Adopt versions by ring. No MSI work. Hours back to the team.</p>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Configure card */}
+          <div className="rounded-xl border border-white/10 bg-slate-900 p-4 text-sm">
+            <div className="font-medium">Example: Chrome v129</div>
+            <label className="mt-2 flex flex-col gap-1">
+              <span className="text-xs text-slate-400">Hours per package → configure</span>
+              <div className="flex items-center gap-2">
+                <input className="w-16 rounded bg-slate-950 px-2 py-1" value={packHrs} onChange={(e)=> setPackHrs(parseInt(e.target.value||"0"))} />
+                <span>→</span>
+                <input className="w-16 rounded bg-slate-950 px-2 py-1" value={configHrs} onChange={(e)=> setConfigHrs(parseInt(e.target.value||"0"))} />
+              </div>
+            </label>
+            <div className="mt-2">{deltaPerApp} hrs saved per app.</div>
+            <div className="mt-2 flex items-center justify-between rounded bg-black/20 px-3 py-2"><span>Packaging hours avoided / mo</span><strong>{Math.round(monthlyPkgHours)}</strong></div>
+            <div className="mt-1 text-[11px] text-slate-400">Assumes ~{UPDATES_PER_MONTH} curated updates/month (illustrative).</div>
+            <button onClick={addPackaging} className="mt-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-900">Add to impact</button>
+          </div>
+
+          {/* Zero‑day card */}
+          <div className="rounded-xl border border-white/10 bg-slate-900 p-4 text-sm">
+            <div className="flex items-center gap-2 font-medium"><ShieldCheck className="h-4 w-4" aria-hidden /> Zero‑day rollout</div>
+            <label className="mt-2 flex flex-col gap-1">
+              <span className="text-xs text-slate-400">Current time‑to‑deploy (hrs)</span>
+              <input className="rounded bg-slate-950 px-2 py-1" value={currentHrs} onChange={(e)=> setCurrentHrs(parseFloat(e.target.value||"0"))} />
+            </label>
+            <div className="mt-2 flex items-center justify-between rounded bg-black/20 px-3 py-2" title="Formula: (Current TtD − New TtD) × critical updates / month">
+              <span className="inline-flex items-center gap-1">Exposure window reduced <Info className="h-3.5 w-3.5 opacity-70" aria-hidden /></span>
+              <strong>{round(reduced)} hrs</strong>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-400">New TtD target: {ZERO_DAY_TARGET_HOURS} hrs; critical updates/month: {CRITICAL_UPDATES_PER_MONTH} (illustrative).</div>
+            <button onClick={addZeroDay} className="mt-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-900">Add to impact</button>
+          </div>
+        </div>
+
+        <div className="mt-5 flex justify-end">
+          <button onClick={() => onAdvance()} className="inline-flex items-center gap-2 rounded-full bg-yellow-400 px-5 py-2 text-sm font-semibold text-slate-900 shadow-sm transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-yellow-300 focus-visible:ring-offset-[#0b1020]">
+            See Impact & ROI
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Group({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (v:string)=>void }) {
+  return (
+    <div>
+      <div className="mb-1 text-[11px] uppercase tracking-wide text-slate-400">{label}</div>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((o) => (
+          <button key={o} onClick={()=> onChange(o)} className={cx("rounded-full px-3 py-1 text-sm", value===o?"bg-yellow-400 text-slate-900":"bg-slate-900 text-slate-200 hover:bg-white/10 border border-white/10")}>{o}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ----------------- Tab 3: ROI (Per User) -----------------
+function ROI({ impact }: { impact: { minutes:number; pkgHours:number; riskHrs:number } }) {
+  const [inputs, setInputs] = useState({
+    users: DEFAULT_USERS,
+    ticketsPerUserPerMonth: 0.035, // matches prior default of 35/1000 endpoints
+    avgHandleMins: 18,
+    loadedCostPerHour: DEFAULT_LOADED_COST,
+    recastAnnualCost: 120000,
+  });
+
+  const outputs = useMemo(() => {
+    const ticketsMonth = inputs.users * inputs.ticketsPerUserPerMonth;
+    const hoursFromMinutes = (impact.minutes * inputs.users) / 60; // per‑user minutes × users
+    const totalHoursSavedMonth = hoursFromMinutes + impact.pkgHours + impact.riskHrs;
+    const dollarSavedMonth = totalHoursSavedMonth * inputs.loadedCostPerHour;
+    const dollarSavedYear = dollarSavedMonth * 12;
+    const netBenefitYear = dollarSavedYear - inputs.recastAnnualCost;
+    const roiPct = inputs.recastAnnualCost ? (netBenefitYear / inputs.recastAnnualCost) * 100 : 0;
+    return { ticketsMonth, totalHoursSavedMonth, dollarSavedMonth, dollarSavedYear, netBenefitYear, roiPct };
+  }, [inputs, impact]);
+
+  const [copied, setCopied] = useState(false);
+
+  async function copyOnePager(){
+    const body = `Recast Application Workspace — Executive One‑Pager (Per‑User Model)\n\nAssumptions\n - Users: ${inputs.users}\n - Tickets per user / month: ${inputs.ticketsPerUserPerMonth}\n - Avg handle: ${inputs.avgHandleMins} mins\n - Loaded cost: $${inputs.loadedCostPerHour}/hr\n - Subscription (annual): $${inputs.recastAnnualCost}\n\nObserved demo impact (illustrative)\n - Minutes saved per user (monthly): ${impact.minutes}\n - Packaging hours avoided (org / mo): ${impact.pkgHours}\n - Zero‑day exposure reduced (hrs / mo): ${impact.riskHrs}\n\nCalculated outcomes\n - Tickets / month: ${num(outputs.ticketsMonth)}\n - Hours saved / month: ${round(outputs.totalHoursSavedMonth)}\n - $ saved / month: $${num(outputs.dollarSavedMonth)}\n - $ saved / year: $${num(outputs.dollarSavedYear)}\n - Net benefit / year: $${num(outputs.netBenefitYear)}\n - ROI: ${round(outputs.roiPct)}%\n\nNotes: All values are examples; replace with your data for accurate estimates.`;
+    try { await navigator.clipboard.writeText(body); } catch {
+      const ta=document.createElement('textarea'); ta.value=body; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    }
+    setCopied(true); setTimeout(()=> setCopied(false), 1500); track("cta_clicked", { cta: "copy_onepager" });
+  }
+
+  function set<K extends keyof typeof inputs>(k:K,v:number){ setInputs(s=>({ ...s, [k]: v })); }
+
+  return (
+    <section role="tabpanel" id="panel-roi" aria-labelledby="tab-roi" className="space-y-6">
+      {/* KPI band */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Kpi icon={Timer} label="Hours saved / mo" value={round(outputs.totalHoursSavedMonth)} hint="Per‑user minutes × users + packaging + zero‑day" />
+        <Kpi icon={LineChart} label="$ saved / yr" value={`$${num(outputs.dollarSavedYear)}`} hint="Illustrative only" />
+        <Kpi icon={BarChart3} label="ROI" value={`${round(outputs.roiPct)}%`} hint="Net of subscription" />
+        <Kpi icon={Rocket} label="Tickets / mo" value={num(outputs.ticketsMonth)} hint="Scale context" />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Assumptions */}
+        <div className="rounded-2xl border border-white/10 bg-white/5 p-5 lg:col-span-2">
+          <h3 className="text-lg font-semibold">Assumptions (edit)</h3>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Num label="# users" value={inputs.users} onChange={(v)=>set("users",v)} />
+            <Num label="Tickets per user / mo" value={inputs.ticketsPerUserPerMonth} onChange={(v)=>set("ticketsPerUserPerMonth",v)} />
+            <Num label="Avg handle (mins)" value={inputs.avgHandleMins} onChange={(v)=>set("avgHandleMins",v)} />
+            <Num label="Loaded cost ($/hr)" value={inputs.loadedCostPerHour} onChange={(v)=>set("loadedCostPerHour",v)} />
+            <Num label="Recast annual cost ($)" value={inputs.recastAnnualCost} onChange={(v)=>set("recastAnnualCost",v)} />
+          </div>
+          <div className="mt-4 text-xs text-slate-400">All values are examples. Replace with your data for accurate estimates.</div>
+        </div>
+
+        {/* Results + copy */}
+        <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+          <h3 className="text-lg font-semibold">Results</h3>
+          <div className="mt-3 space-y-2 text-sm">
+            <KV label="Hours saved / month" value={round(outputs.totalHoursSavedMonth)} />
+            <KV label="$ saved / month" value={`$${num(outputs.dollarSavedMonth)}`} />
+            <KV label="$ saved / year" value={`$${num(outputs.dollarSavedYear)}`} />
+            <KV label="Net benefit / year" value={`$${num(outputs.netBenefitYear)}`} />
+            <KV label="ROI" value={`${round(outputs.roiPct)}%`} />
+          </div>
+          <button onClick={copyOnePager} className="mt-4 inline-flex items-center gap-2 rounded-full bg-yellow-400 px-4 py-2 text-sm font-semibold text-slate-900 shadow-sm transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-yellow-300 focus-visible:ring-offset-[#0b1020]">
+            <Clipboard className="h-4 w-4" aria-hidden /> {copied?"Copied!":"Copy executive one‑pager"}
+          </button>
+        </div>
+      </div>
+
+      <div className="text-xs text-slate-400">Transparency: Recast AW complements device management (e.g., Intune). Windows/macOS focus. Metrics are illustrative; actuals vary.</div>
+    </section>
+  );
+}
+
+function Kpi({ icon: Icon, label, value, hint }: { icon:any; label:string; value:string|number; hint?:string }){
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-xs text-slate-300">{label}</div>
+          <div className="text-xl font-semibold">{value}</div>
+        </div>
+        <Icon className="h-5 w-5 text-yellow-300" aria-hidden />
+      </div>
+      {hint && <div className="mt-1 text-xs text-slate-400">{hint}</div>}
+    </div>
+  );
+}
+
+function Num({ label, value, onChange }: { label:string; value:number; onChange:(v:number)=>void }){
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs text-slate-300">{label}</span>
+      <input inputMode="numeric" value={value} onChange={(e)=> onChange(Number(e.target.value.replace(/[^0-9.\-]/g,"")))} className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-300" />
+    </label>
+  );
+}
+
+function KV({ label, value }: { label:string; value:string|number }){
+  return (<div className="flex items-center justify-between rounded-lg bg-black/20 px-3 py-2"><span className="text-slate-300">{label}</span><span className="font-semibold">{value}</span></div>);
+}
